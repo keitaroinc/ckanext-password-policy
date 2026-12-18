@@ -109,9 +109,9 @@ class PerformResetView_(PerformResetView):
         valid_pass = helper.custom_password_check(password1)
         if valid_pass['password_ok'] is False:
             raise ValueError(
-                _(f"u'Your password must be {password_length} characters or '"
-                  u'longer and contain uppercase, lowercase, '
-                  u'digit and special character'))
+                _(f'Your password must be {password_length} characters or '
+                  'longer and contain uppercase, lowercase, '
+                  'digit and special character'))
         elif password1 != password2:
             raise ValueError(
                 _(u'The passwords you entered'
