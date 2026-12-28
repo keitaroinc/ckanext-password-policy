@@ -57,6 +57,21 @@ def custom_user_edit_form_schema(
     return schema
 
 
+@logic.schema.validator_args
+def custom_user_perform_reset_form_schema(
+        unicode_safe: Validator, user_both_passwords_entered: Validator,
+        user_custom_password_validator: Validator,
+        user_passwords_match: Validator):
+    # This core schema only exists in CKAN 2.12 and later
+    schema = logic.schema.user_perform_reset_form_schema()
+
+    schema["password1"] = [unicode_safe, user_both_passwords_entered,
+                           user_custom_password_validator,
+                           user_passwords_match]
+
+    return schema
+
+
 class RegisterView_(RegisterView):
     def _prepare(self):
         context = {
@@ -99,6 +114,14 @@ class EditView_(EditView):
 
 
 class PerformResetView_(PerformResetView):
+
+    def _prepare(self, id: str) -> tuple[Context, dict[str, Any]]:
+        context, user_dict = super()._prepare(id)
+        # CKAN 2.12 checks the new password with a schema. Older versions call
+        # _get_form_password() instead.
+        if tk.check_ckan_version(min_version="2.12.0"):
+            context["schema"] = custom_user_perform_reset_form_schema()
+        return context, user_dict
 
     def _get_form_password(self):
         password1 = request.form.get(u'password1')
