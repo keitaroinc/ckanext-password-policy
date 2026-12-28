@@ -6,14 +6,14 @@ import ckan.logic as logic
 import ckan.plugins as plugins
 import ckan.lib.base as base
 import ckan.lib.authenticator as authenticator
-from flask import Blueprint
+from flask import Blueprint, current_app
 import ckan.model as model
 import ckan.plugins.toolkit as tk
 import ckan.lib.helpers as h
 import ckanext.password_policy.helpers as helper
 from typing import Any, Optional, Union
 from ckan.common import (
-    _, config, g, current_user, login_user, request, logout_user
+    _, config, g, current_user, login_user, request, logout_user, session
 )
 from ckan.types import Context, Response, Validator
 
@@ -151,6 +151,17 @@ def _get_repoze_handler(handler_name):
                    handler_name)
 
 
+def regenerate_session() -> None:
+    """Give the session a new id, so one known before login is worthless.
+
+    The same as in CKAN core, which only has it as a function since 2.12.
+    Sessions stored in the cookie have no id, and no regenerate method.
+    """
+    regenerate = getattr(current_app.session_interface, "regenerate", None)
+    if regenerate is not None:
+        regenerate(session)
+
+
 def custom_login() -> Union[Response, str]:
     for item in plugins.PluginImplementations(plugins.IAuthenticator):
         response = item.login()
@@ -185,6 +196,7 @@ def custom_login() -> Union[Response, str]:
         if user_obj:
             helper.clear_login_count(user_obj.name)
             next = request.args.get('next', request.args.get('came_from'))
+            regenerate_session()
             if _remember:
                 from datetime import timedelta
                 duration_time = timedelta(milliseconds=int(_remember))

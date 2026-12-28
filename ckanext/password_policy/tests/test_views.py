@@ -1,9 +1,12 @@
 """Tests for views.py."""
+import re
+
 import pytest
 
 import ckan.lib.mailer as mailer
 import ckan.model as model
 import ckan.plugins.toolkit as tk
+from ckan.common import config
 from ckan.lib.redis import connect_to_redis
 from ckan.tests import factories
 
@@ -183,3 +186,30 @@ class TestLogout:
 
         assert response.status_code == 302
         assert connect_to_redis().get(user["name"]) is None
+
+
+# Sessions stored on the server: Flask-Session since CKAN 2.11, Beaker in 2.10
+@pytest.mark.ckan_config("SESSION_TYPE", "redis")
+@pytest.mark.ckan_config("beaker.session.type", "ext:redis")
+@pytest.mark.ckan_config("beaker.session.url", config.get("ckan.redis.url"))
+@pytest.mark.usefixtures("clean_db", "with_plugins")
+class TestSessionAtLogin:
+
+    @pytest.mark.parametrize("remember", [{}, {"remember": "63072000"}])
+    def test_session_known_before_login_is_not_logged_in(
+            self, app, user, remember):
+        browser = app.test_client()
+        old_session = re.search(
+            r"\bckan=([^;]+)", browser.get("/").headers["set-cookie"]).group(1)
+
+        response = browser.post(tk.url_for("user.login"), data=dict(
+            remember, login=user["name"], password=OLD_PASSWORD,
+        ), follow_redirects=False)
+
+        assert response.status_code == 302
+
+        login_page = tk.url_for("user.login")
+        assert "already logged in" in browser.get(login_page).body
+        attacker = app.test_client(use_cookies=False)
+        assert "already logged in" not in attacker.get(
+            login_page, headers={"Cookie": f"ckan={old_session}"}).body
