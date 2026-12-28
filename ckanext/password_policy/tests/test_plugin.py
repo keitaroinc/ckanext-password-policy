@@ -48,8 +48,19 @@ you can use:
     def test_some_action():
         pass
 """
-# import ckanext.password_policy.plugin as plugin
+import pytest
+
+from ckan.common import config, config_declaration
 
 
-def test_plugin():
-    pass
+@pytest.mark.usefixtures("with_plugins")
+@pytest.mark.parametrize("name,default", [
+    ("password_length", 12),
+    ("failed_logins", 3),
+    ("user_locked_time", 600),
+])
+def test_setting_is_declared(name, default):
+    key = f"ckanext.password_policy.{name}"
+
+    assert key in config_declaration
+    assert config.get(key) == default

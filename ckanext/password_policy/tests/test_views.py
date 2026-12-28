@@ -56,11 +56,11 @@ class TestPasswordReset:
         assert user.validate_password(OLD_PASSWORD)
         assert not user.validate_password(password)
 
-    @pytest.mark.ckan_config("ckanext.password_policy.password_length", "20")
+    @pytest.mark.ckan_config("ckanext.password_policy.password_length", 20)
     def test_configured_length_is_used(self, reset_password):
         response, user = reset_password(STRONG_PASSWORD)
 
-        assert "Your password must be" in response.body
+        assert POLICY_ERROR.format(20) in response.body
         assert user.validate_password(OLD_PASSWORD)
 
     def test_strong_password_is_accepted(self, reset_password):
@@ -120,7 +120,7 @@ class TestLockout:
 
         assert results == ["failed", "failed", "locked"]
 
-    @pytest.mark.ckan_config("ckanext.password_policy.failed_logins", "2")
+    @pytest.mark.ckan_config("ckanext.password_policy.failed_logins", 2)
     def test_configured_number_of_failed_logins(self, login, user):
         results = [login(user["name"], "wrong") for _ in range(2)]
 
@@ -160,12 +160,27 @@ class TestLockout:
 
         assert login(user["name"], "wrong") == "locked"
 
-    @pytest.mark.ckan_config("ckanext.password_policy.user_locked_time", "120")
+    @pytest.mark.ckan_config("ckanext.password_policy.user_locked_time", 120)
     def test_lock_expires(self, login, user):
         for _ in range(4):
             login(user["name"], "wrong")
 
         assert 0 < connect_to_redis().ttl(user["name"]) <= 120
+
+    @pytest.mark.ckan_config("ckanext.password_policy.failed_logins", 2)
+    @pytest.mark.parametrize("seconds,text", [
+        (120, "2 minutes"),
+        (45, "45 seconds"),
+    ])
+    def test_locked_page_uses_the_settings(
+            self, app, ckan_config, monkeypatch, seconds, text):
+        monkeypatch.setitem(
+            ckan_config, "ckanext.password_policy.user_locked_time", seconds)
+
+        body = app.get("/user/locked").body
+
+        assert "You failed 2 attempts to login" in body
+        assert f"locked out for {text}." in body
 
     def test_unknown_user_is_never_locked(self, login):
         results = [login("no-such-user", "wrong") for _ in range(4)]

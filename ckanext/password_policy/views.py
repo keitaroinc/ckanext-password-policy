@@ -127,7 +127,7 @@ class PerformResetView_(PerformResetView):
         password1 = request.form.get(u'password1')
         password2 = request.form.get(u'password2')
 
-        password_length = config.get('ckanext.password_policy.password_length', 12)
+        password_length = config.get('ckanext.password_policy.password_length')
 
         valid_pass = helper.custom_password_check(password1)
         if valid_pass['password_ok'] is False:
@@ -183,7 +183,7 @@ def custom_login() -> Union[Response, str]:
             u"password": password
         }
 
-        allowed_failes_logins = int(config.get('ckanext.password_policy.failed_logins', 3))
+        allowed_failes_logins = config.get('ckanext.password_policy.failed_logins')
         user_obj = authenticator.ckan_authenticator(identity)
 
         user = (user_obj or model.User.by_name(username_or_email)
