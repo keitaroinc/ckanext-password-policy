@@ -175,7 +175,15 @@ def custom_login() -> Union[Response, str]:
         allowed_failes_logins = int(config.get('ckanext.password_policy.failed_logins', 3))
         user_obj = authenticator.ckan_authenticator(identity)
 
-        if user_obj and (helper.user_login_count(user_obj.name) < allowed_failes_logins):
+        user = (user_obj or model.User.by_name(username_or_email)
+                or model.User.by_email(username_or_email))
+
+        # An active lock refuses the right password too
+        if user and helper.failed_login_count(user.name) >= allowed_failes_logins:
+            return base.render("user/locked.html", extra_vars)
+
+        if user_obj:
+            helper.clear_login_count(user_obj.name)
             next = request.args.get('next', request.args.get('came_from'))
             if _remember:
                 from datetime import timedelta
@@ -188,12 +196,8 @@ def custom_login() -> Union[Response, str]:
                 rotate_token()
                 return next_page_or_default(next)
         else:
-            user_redis = model.User.by_name(username_or_email)
-            if not user_redis:
-                user_redis = model.User.by_email(username_or_email)
-
-            if user_redis:
-                login_counter = helper.user_login_count(user_redis.name)
+            if user:
+                login_counter = helper.user_login_count(user.name)
             else:
                 login_counter = 0
 
@@ -260,7 +264,7 @@ custom_user.add_url_rule("/login", view_func=custom_login, methods=("GET", "POST
 custom_user.add_url_rule(u'/logged_in', view_func=logged_in, methods=("GET", "POST"))
 
 custom_user.add_url_rule(u'/locked', view_func=locked_user, methods=("GET", "POST"))
-custom_user.add_url_rule(u'/_logout', view_func=logout)
+custom_user.add_url_rule(u'/_logout', view_func=logout, methods=("GET", "POST"))
 
 
 def get_blueprints():

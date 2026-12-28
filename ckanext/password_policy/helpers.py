@@ -3,7 +3,13 @@ from ckan.lib.redis import connect_to_redis
 from ckan.common import config
 
 
+def failed_login_count(username):
+    """Return the number of failed logins, without changing it."""
+    return int(connect_to_redis().get(username) or 0)
+
+
 def user_login_count(username):
+    """Count one more failed login, and return the new number."""
     redis_conn = connect_to_redis()
     user_cached = redis_conn.get(username)
     if user_cached is None:

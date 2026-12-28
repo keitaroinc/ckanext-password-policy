@@ -4,6 +4,7 @@ import pytest
 import ckan.lib.mailer as mailer
 import ckan.model as model
 import ckan.plugins.toolkit as tk
+from ckan.lib.redis import connect_to_redis
 from ckan.tests import factories
 
 
@@ -76,3 +77,109 @@ class TestPasswordReset:
 
         assert response.status_code == 200
         assert user.validate_password(OLD_PASSWORD)
+
+
+@pytest.fixture
+def user():
+    """A user whose failed logins are removed from Redis after the test."""
+    user = factories.UserWithToken(password=OLD_PASSWORD)
+    connect_to_redis().delete(user["name"])
+    yield user
+    connect_to_redis().delete(user["name"])
+
+
+@pytest.fixture
+def login(app):
+    """Post the login form, each time from a new browser session.
+
+    Returns "logged in", "failed" or "locked".
+    """
+    def post(username, password):
+        response = app.test_client().post(tk.url_for("user.login"), data={
+            "login": username,
+            "password": password,
+        }, follow_redirects=False)
+        if response.status_code == 302:
+            return "logged in"
+        if "you have been locked out" in response.body:
+            return "locked"
+        assert "Login failed" in response.body
+        return "failed"
+
+    return post
+
+
+@pytest.mark.usefixtures("clean_db", "with_plugins")
+class TestLockout:
+
+    def test_third_failed_login_locks(self, login, user):
+        results = [login(user["name"], "wrong") for _ in range(3)]
+
+        assert results == ["failed", "failed", "locked"]
+
+    @pytest.mark.ckan_config("ckanext.password_policy.failed_logins", "2")
+    def test_configured_number_of_failed_logins(self, login, user):
+        results = [login(user["name"], "wrong") for _ in range(2)]
+
+        assert results == ["failed", "locked"]
+
+    def test_correct_logins_never_lock(self, login, user):
+        results = [login(user["name"], OLD_PASSWORD) for _ in range(5)]
+
+        assert results == ["logged in"] * 5
+
+    def test_correct_login_after_two_failed_ones(self, login, user):
+        login(user["name"], "wrong")
+        login(user["name"], "wrong")
+
+        assert login(user["name"], OLD_PASSWORD) == "logged in"
+
+    def test_correct_login_resets_the_counter(self, login, user):
+        login(user["name"], "wrong")
+        login(user["name"], "wrong")
+        login(user["name"], OLD_PASSWORD)
+        results = [login(user["name"], "wrong") for _ in range(3)]
+
+        assert results == ["failed", "failed", "locked"]
+
+    def test_active_lock_refuses_the_right_password(self, login, user):
+        for _ in range(3):
+            login(user["name"], "wrong")
+
+        assert login(user["name"], OLD_PASSWORD) == "locked"
+        assert login(user["email"], OLD_PASSWORD) == "locked"
+        # The refused logins didn't reset the counter
+        assert login(user["name"], OLD_PASSWORD) == "locked"
+
+    def test_name_and_email_share_the_counter(self, login, user):
+        login(user["name"], "wrong")
+        login(user["email"], "wrong")
+
+        assert login(user["name"], "wrong") == "locked"
+
+    @pytest.mark.ckan_config("ckanext.password_policy.user_locked_time", "120")
+    def test_lock_expires(self, login, user):
+        for _ in range(4):
+            login(user["name"], "wrong")
+
+        assert 0 < connect_to_redis().ttl(user["name"]) <= 120
+
+    def test_unknown_user_is_never_locked(self, login):
+        results = [login("no-such-user", "wrong") for _ in range(4)]
+
+        assert results == ["failed"] * 4
+
+
+@pytest.mark.usefixtures("clean_db", "with_plugins")
+class TestLogout:
+
+    @pytest.mark.parametrize("method", ["get", "post"])
+    def test_logout_clears_the_counter(self, app, login, user, method):
+        login(user["name"], "wrong")
+
+        response = getattr(app, method)(
+            tk.url_for("user.logout"),
+            headers={"Authorization": user["token"]}, follow_redirects=False)
+
+        assert response.status_code == 302
+        assert connect_to_redis().get(user["name"]) is None
