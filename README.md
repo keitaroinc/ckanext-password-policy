@@ -13,6 +13,7 @@ Compatibility with core CKAN versions:
 | 2.9             | Yes           |
 | 2.10            | Yes           |
 | 2.11            | Yes           |
+| 2.12            | Yes           |
 
 For CKAN 2.9 use the v0.0.1 tag
 
@@ -117,7 +118,7 @@ If ckanext-password-policy should be available on PyPI you can follow these step
 
   [CI]: https://github.com/keitaroinc/ckanext-password-policy/workflows/CI/badge.svg
   [1]: https://github.com/keitaroinc/ckanext-password-policy/actions
-  [Python]: https://img.shields.io/badge/python-3.9%20|%203.10%20|%203.11-blue
+  [Python]: https://img.shields.io/badge/python-3.10%20|%203.11%20|%203.14-blue
   [2]: https://www.python.org
-  [CKAN]: https://img.shields.io/badge/ckan-%202.9%20|%202.10%20|%202.11-yellow
+  [CKAN]: https://img.shields.io/badge/ckan-%202.9%20|%202.10%20|%202.11%20|%202.12-yellow
   [3]: https://www.ckan.org
