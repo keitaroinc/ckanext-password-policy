@@ -207,6 +207,9 @@ class TestLogout:
 @pytest.mark.ckan_config("SESSION_TYPE", "redis")
 @pytest.mark.ckan_config("beaker.session.type", "ext:redis")
 @pytest.mark.ckan_config("beaker.session.url", config.get("ckan.redis.url"))
+# CKAN 2.12 sets this to test.ckan.net for tests. The CKAN images use another
+# site URL, so the test browser would not send the session cookie back.
+@pytest.mark.ckan_config("SESSION_COOKIE_DOMAIN", None)
 @pytest.mark.usefixtures("clean_db", "with_plugins")
 class TestSessionAtLogin:
 
