@@ -21,7 +21,6 @@ def user_login_count(username):
         redis_conn.incr(username)
 
     failed_logins_count = int(redis_conn.get(username))
-    print(failed_logins_count)
 
     return failed_logins_count
 

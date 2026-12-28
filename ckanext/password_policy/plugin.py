@@ -3,7 +3,6 @@ import ckan.plugins.toolkit as toolkit
 import ckanext.password_policy.views as views
 import ckan.lib.navl.dictization_functions as df
 import ckanext.password_policy.helpers as h
-from six import string_types
 from ckan.common import _, config
 
 
@@ -17,7 +16,7 @@ def user_custom_password_validator(key, data, errors, context):
 
     if isinstance(value, Missing):
         pass
-    elif not isinstance(value, string_types):
+    elif not isinstance(value, str):
         errors[('password',)].append(_('Passwords must be strings'))
     elif value == '':
         pass
@@ -41,7 +40,6 @@ class PasswordPolicyPlugin(plugins.SingletonPlugin):
     def update_config(self, config_):
         toolkit.add_template_directory(config_, 'templates')
         toolkit.add_public_directory(config_, 'public')
-        toolkit.add_resource('fanstatic', 'password_policy')
 
     def get_validators(self):
         return {'user_custom_password_validator':

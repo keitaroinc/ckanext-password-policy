@@ -228,3 +228,18 @@ class TestSessionAtLogin:
         attacker = app.test_client(use_cookies=False)
         assert "already logged in" not in attacker.get(
             login_page, headers={"Cookie": f"ckan={old_session}"}).body
+
+
+@pytest.mark.usefixtures("clean_db", "with_plugins")
+class TestPages:
+
+    def test_old_logged_in_page_is_gone(self, app):
+        assert app.get("/user/logged_in").status_code == 404
+
+    @pytest.mark.ckan_config("ckan.auth.create_user_via_web", True)
+    def test_locked_page_buttons_have_a_style(self, app):
+        body = app.get("/user/locked").body
+
+        for page in ("user.register", "user.request_reset"):
+            link = f'<a class="btn btn-secondary" href="{tk.url_for(page)}">'
+            assert link in body

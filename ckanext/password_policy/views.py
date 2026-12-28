@@ -21,11 +21,6 @@ from ckan.types import Context, Response, Validator
 custom_user = Blueprint(u'custom_user', __name__, url_prefix=u'/user')
 
 
-def me():
-    return h.redirect_to(
-        config.get(u'ckan.route_after_login', u'dashboard.index'))
-
-
 @logic.schema.validator_args
 def custom_user_schema(unicode_safe, user_both_passwords_entered,
                        user_passwords_match, user_custom_password_validator):
@@ -144,13 +139,6 @@ class PerformResetView_(PerformResetView):
         raise ValueError(msg)
 
 
-def _get_repoze_handler(handler_name):
-    u'''Returns the URL that repoze.who will respond to and perform a
-    login or logout.'''
-    return getattr(request.environ[u'repoze.who.plugins'][u'friendlyform'],
-                   handler_name)
-
-
 def regenerate_session() -> None:
     """Give the session a new id, so one known before login is worthless.
 
@@ -226,20 +214,6 @@ def custom_login() -> Union[Response, str]:
     return base.render("user/login.html", extra_vars)
 
 
-def logged_in():
-    # redirect if needed
-    came_from = request.params.get(u'came_from', u'')
-    if h.url_is_local(came_from):
-        return h.redirect_to(str(came_from))
-    if g.user:
-        return me()
-    else:
-
-        err = _(u'Login failed. Bad username or password')
-        h.flash_error(err)
-        return custom_login()
-
-
 def locked_user():
 
     alert = helper.lockout_time()
@@ -273,7 +247,6 @@ custom_user.add_url_rule(
     u'/reset/<id>', view_func=PerformResetView_.as_view(str(u'perform_reset')))
 
 custom_user.add_url_rule("/login", view_func=custom_login, methods=("GET", "POST"))
-custom_user.add_url_rule(u'/logged_in', view_func=logged_in, methods=("GET", "POST"))
 
 custom_user.add_url_rule(u'/locked', view_func=locked_user, methods=("GET", "POST"))
 custom_user.add_url_rule(u'/_logout', view_func=logout, methods=("GET", "POST"))
