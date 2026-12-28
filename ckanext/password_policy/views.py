@@ -6,24 +6,19 @@ import ckan.logic as logic
 import ckan.plugins as plugins
 import ckan.lib.base as base
 import ckan.lib.authenticator as authenticator
-from flask import Blueprint
+from flask import Blueprint, current_app
 import ckan.model as model
 import ckan.plugins.toolkit as tk
 import ckan.lib.helpers as h
 import ckanext.password_policy.helpers as helper
 from typing import Any, Optional, Union
 from ckan.common import (
-    _, config, g, current_user, login_user, request, logout_user
+    _, config, g, current_user, login_user, request, logout_user, session
 )
 from ckan.types import Context, Response, Validator
 
 
 custom_user = Blueprint(u'custom_user', __name__, url_prefix=u'/user')
-
-
-def me():
-    return h.redirect_to(
-        config.get(u'ckan.route_after_login', u'dashboard.index'))
 
 
 @logic.schema.validator_args
@@ -53,6 +48,21 @@ def custom_user_edit_form_schema(
                            user_custom_password_validator,
                            user_passwords_match]
     schema['password2'] = [ignore_missing, unicode_safe]
+
+    return schema
+
+
+@logic.schema.validator_args
+def custom_user_perform_reset_form_schema(
+        unicode_safe: Validator, user_both_passwords_entered: Validator,
+        user_custom_password_validator: Validator,
+        user_passwords_match: Validator):
+    # This core schema only exists in CKAN 2.12 and later
+    schema = logic.schema.user_perform_reset_form_schema()
+
+    schema["password1"] = [unicode_safe, user_both_passwords_entered,
+                           user_custom_password_validator,
+                           user_passwords_match]
 
     return schema
 
@@ -100,11 +110,19 @@ class EditView_(EditView):
 
 class PerformResetView_(PerformResetView):
 
+    def _prepare(self, id: str) -> tuple[Context, dict[str, Any]]:
+        context, user_dict = super()._prepare(id)
+        # CKAN 2.12 checks the new password with a schema. Older versions call
+        # _get_form_password() instead.
+        if tk.check_ckan_version(min_version="2.12.0"):
+            context["schema"] = custom_user_perform_reset_form_schema()
+        return context, user_dict
+
     def _get_form_password(self):
         password1 = request.form.get(u'password1')
         password2 = request.form.get(u'password2')
 
-        password_length = config.get('ckanext.password_policy.password_length', 12)
+        password_length = config.get('ckanext.password_policy.password_length')
 
         valid_pass = helper.custom_password_check(password1)
         if valid_pass['password_ok'] is False:
@@ -121,11 +139,15 @@ class PerformResetView_(PerformResetView):
         raise ValueError(msg)
 
 
-def _get_repoze_handler(handler_name):
-    u'''Returns the URL that repoze.who will respond to and perform a
-    login or logout.'''
-    return getattr(request.environ[u'repoze.who.plugins'][u'friendlyform'],
-                   handler_name)
+def regenerate_session() -> None:
+    """Give the session a new id, so one known before login is worthless.
+
+    The same as in CKAN core, which only has it as a function since 2.12.
+    Sessions stored in the cookie have no id, and no regenerate method.
+    """
+    regenerate = getattr(current_app.session_interface, "regenerate", None)
+    if regenerate is not None:
+        regenerate(session)
 
 
 def custom_login() -> Union[Response, str]:
@@ -149,11 +171,20 @@ def custom_login() -> Union[Response, str]:
             u"password": password
         }
 
-        allowed_failes_logins = int(config.get('ckanext.password_policy.failed_logins', 3))
+        allowed_failes_logins = config.get('ckanext.password_policy.failed_logins')
         user_obj = authenticator.ckan_authenticator(identity)
 
-        if user_obj and (helper.user_login_count(user_obj.name) < allowed_failes_logins):
+        user = (user_obj or model.User.by_name(username_or_email)
+                or model.User.by_email(username_or_email))
+
+        # An active lock refuses the right password too
+        if user and helper.failed_login_count(user.name) >= allowed_failes_logins:
+            return base.render("user/locked.html", extra_vars)
+
+        if user_obj:
+            helper.clear_login_count(user_obj.name)
             next = request.args.get('next', request.args.get('came_from'))
+            regenerate_session()
             if _remember:
                 from datetime import timedelta
                 duration_time = timedelta(milliseconds=int(_remember))
@@ -165,12 +196,8 @@ def custom_login() -> Union[Response, str]:
                 rotate_token()
                 return next_page_or_default(next)
         else:
-            user_redis = model.User.by_name(username_or_email)
-            if not user_redis:
-                user_redis = model.User.by_email(username_or_email)
-
-            if user_redis:
-                login_counter = helper.user_login_count(user_redis.name)
+            if user:
+                login_counter = helper.user_login_count(user.name)
             else:
                 login_counter = 0
 
@@ -185,20 +212,6 @@ def custom_login() -> Union[Response, str]:
                 return base.render("user/locked.html", extra_vars)
 
     return base.render("user/login.html", extra_vars)
-
-
-def logged_in():
-    # redirect if needed
-    came_from = request.params.get(u'came_from', u'')
-    if h.url_is_local(came_from):
-        return h.redirect_to(str(came_from))
-    if g.user:
-        return me()
-    else:
-
-        err = _(u'Login failed. Bad username or password')
-        h.flash_error(err)
-        return custom_login()
 
 
 def locked_user():
@@ -234,10 +247,9 @@ custom_user.add_url_rule(
     u'/reset/<id>', view_func=PerformResetView_.as_view(str(u'perform_reset')))
 
 custom_user.add_url_rule("/login", view_func=custom_login, methods=("GET", "POST"))
-custom_user.add_url_rule(u'/logged_in', view_func=logged_in, methods=("GET", "POST"))
 
 custom_user.add_url_rule(u'/locked', view_func=locked_user, methods=("GET", "POST"))
-custom_user.add_url_rule(u'/_logout', view_func=logout)
+custom_user.add_url_rule(u'/_logout', view_func=logout, methods=("GET", "POST"))
 
 
 def get_blueprints():

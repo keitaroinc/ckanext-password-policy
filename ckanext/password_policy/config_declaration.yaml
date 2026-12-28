@@ -1,0 +1,18 @@
+version: 1
+groups:
+  - annotation: ckanext-password-policy
+    options:
+      - key: ckanext.password_policy.password_length
+        type: int
+        default: 12
+        description: Minimum length of the user password.
+
+      - key: ckanext.password_policy.failed_logins
+        type: int
+        default: 3
+        description: Number of failed logins before the user is locked.
+
+      - key: ckanext.password_policy.user_locked_time
+        type: int
+        default: 600
+        description: Time in seconds before a locked user can log in again.

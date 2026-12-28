@@ -3,11 +3,17 @@ from ckan.lib.redis import connect_to_redis
 from ckan.common import config
 
 
+def failed_login_count(username):
+    """Return the number of failed logins, without changing it."""
+    return int(connect_to_redis().get(username) or 0)
+
+
 def user_login_count(username):
+    """Count one more failed login, and return the new number."""
     redis_conn = connect_to_redis()
     user_cached = redis_conn.get(username)
     if user_cached is None:
-        expiry = config.get('ckanext.password_policy.user_locked_time', 600)
+        expiry = config.get('ckanext.password_policy.user_locked_time')
         # user will be cached in redis with count 1
         redis_conn.set(username, 1, ex=expiry)
     else:
@@ -15,7 +21,6 @@ def user_login_count(username):
         redis_conn.incr(username)
 
     failed_logins_count = int(redis_conn.get(username))
-    print(failed_logins_count)
 
     return failed_logins_count
 
@@ -38,7 +43,7 @@ def custom_password_check(password):
         1 uppercase letter or more
         1 lowercase letter or more
     """
-    password_length = int(config.get('ckanext.password_policy.password_length', 12))
+    password_length = config.get('ckanext.password_policy.password_length')
     # calculating the length
     length_error = len(password) < password_length
 
@@ -69,20 +74,19 @@ def custom_password_check(password):
 
 
 def lockout_time():
-    lockout = config.get('ckanext.password_policy.user_locked_time', 600)
+    failed_logins = config.get('ckanext.password_policy.failed_logins')
+    lockout = config.get('ckanext.password_policy.user_locked_time')
 
-    time_to_int = int(lockout)
-
-    if time_to_int >= 60:
-        time_in_minutes = time_to_int//60
+    if lockout >= 60:
+        time_in_minutes = lockout//60
         alert = (
-            f"You failed 3 attempts to login and you have been locked out for "
+            f"You failed {failed_logins} attempts to login and you have been locked out for "
             f"{time_in_minutes} minutes. Try again later."
         )
         return alert
     else:
         alert = (
-            f"You failed 3 attempts to login and you have been locked out for "
-            f"{time_to_int} seconds. Try again later."
+            f"You failed {failed_logins} attempts to login and you have been locked out for "
+            f"{lockout} seconds. Try again later."
         )
         return alert

@@ -3,14 +3,11 @@ import ckan.plugins.toolkit as toolkit
 import ckanext.password_policy.views as views
 import ckan.lib.navl.dictization_functions as df
 import ckanext.password_policy.helpers as h
-from six import string_types
 from ckan.common import _, config
 
 
 Missing = df.Missing
 missing = df.missing
-
-password_length = config.get('ckanext.password_policy.password_length', 12)
 
 
 def user_custom_password_validator(key, data, errors, context):
@@ -19,16 +16,18 @@ def user_custom_password_validator(key, data, errors, context):
 
     if isinstance(value, Missing):
         pass
-    elif not isinstance(value, string_types):
+    elif not isinstance(value, str):
         errors[('password',)].append(_('Passwords must be strings'))
     elif value == '':
         pass
     elif not valid_pass['password_ok']:
+        password_length = config.get('ckanext.password_policy.password_length')
         errors[('password',)].append(_(f'Your password must be {password_length} characters or '
                                        'longer and contain uppercase, lowercase, '
                                        'digit and special character'))
 
 
+@toolkit.blanket.config_declarations
 class PasswordPolicyPlugin(plugins.SingletonPlugin):
     plugins.implements(plugins.IConfigurer)
     plugins.implements(plugins.IValidators)
@@ -41,7 +40,6 @@ class PasswordPolicyPlugin(plugins.SingletonPlugin):
     def update_config(self, config_):
         toolkit.add_template_directory(config_, 'templates')
         toolkit.add_public_directory(config_, 'public')
-        toolkit.add_resource('fanstatic', 'password_policy')
 
     def get_validators(self):
         return {'user_custom_password_validator':
